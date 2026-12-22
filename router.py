@@ -1707,6 +1707,10 @@ class Router(BaseHTTPRequestHandler):
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             rec["client_disconnected"] = True
+        except http.client.IncompleteRead as e:
+            # A truncated upstream body is not a client disconnect and not a
+            # capacity signal: mark the row, close the connection, never raise.
+            rec["error"] = "truncated body: %s" % (e,)
         finally:
             conn.close()
 

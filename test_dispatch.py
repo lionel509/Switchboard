@@ -698,3 +698,32 @@ def test_truncated_access_403_must_not_drain_plan(monkeypatch):
     out = h.relay("POST", [dict(p) for p in KIMI_FIRST], run="")
     assert out[:2] == ("fail", 502)
     assert "failed_over_to" not in recs[0]
+
+
+class TruncatedBodyResp(FakeResp):
+    """A forwarding response whose body stops mid-read (#73)."""
+
+    def read(self, *a):
+        raise http.client.IncompleteRead(self.body[:10], len(self.body) - 10)
+
+    def read1(self, n):
+        raise http.client.IncompleteRead(self.body[:10], len(self.body) - 10)
+
+
+def test_truncated_forward_body_is_logged_not_raised(monkeypatch):
+    recs = []
+    h = relay_stub(monkeypatch, recs, statuses=(TruncatedBodyResp(200, b"x" * 80),))
+    assert h.relay("POST", [dict(PREPARED[0])], run="") is None
+    assert len(recs) == 1
+    assert recs[0]["status"] == 200
+    assert recs[0]["error"].startswith("truncated body:")
+
+
+def test_truncated_streamed_body_is_logged_not_raised(monkeypatch):
+    recs = []
+    resp = TruncatedBodyResp(200, b"x" * 80, content_length=False)
+    h = relay_stub(monkeypatch, recs, statuses=(resp,))
+    assert h.relay("POST", [dict(PREPARED[0])], run="") is None
+    assert len(recs) == 1
+    assert recs[0]["status"] == 200
+    assert recs[0]["error"].startswith("truncated body:")
